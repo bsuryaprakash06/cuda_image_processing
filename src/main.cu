@@ -28,9 +28,25 @@ void log_execution(const std::string& message) {
     }
 }
 
-int main() {
+int main(int argc, char** argv) {
     std::string input_dir = "input_images";
     std::string output_dir = "output_images";
+    double threshold_val = 50.0;
+
+    for (int i = 1; i < argc; ++i) {
+        std::string arg = argv[i];
+        if ((arg == "--input" || arg == "-i") && i + 1 < argc) {
+            input_dir = argv[++i];
+        } else if ((arg == "--output" || arg == "-o") && i + 1 < argc) {
+            output_dir = argv[++i];
+        } else if ((arg == "--threshold" || arg == "-t") && i + 1 < argc) {
+            threshold_val = std::stod(argv[++i]);
+        } else if (arg == "--help" || arg == "-h") {
+            std::cout << "Usage: " << argv[0]
+                      << " [--input <dir>] [--output <dir>] [--threshold <val>]\n";
+            return 0;
+        }
+    }
 
     log_execution("Starting CUDA batch image processing pipeline.");
     
@@ -71,10 +87,8 @@ int main() {
 
     int processed_count = 0;
     
-    // Create output directory if it doesn't exist (though we created it in setup)
-    if (!fs::exists(output_dir)) {
-        fs::create_directory(output_dir);
-    }
+    // Ensure output directory exists
+    fs::create_directories(output_dir);
 
     // GPU Warm-up step
     cv::Mat dummy = cv::Mat::zeros(100, 100, CV_8UC3);
@@ -117,7 +131,7 @@ int main() {
         d_sobel_32f.convertTo(d_sobel, CV_8U, stream);
 
         // 5. Apply thresholding
-        cv::cuda::threshold(d_sobel, d_thresholded, 50.0, 255.0, cv::THRESH_BINARY, stream);
+        cv::cuda::threshold(d_sobel, d_thresholded, threshold_val, 255.0, cv::THRESH_BINARY, stream);
 
         // 6. Download processed image from GPU memory and synchronize stream
         cv::Mat result;
