@@ -1,14 +1,17 @@
-#include <iostream>
-#include <vector>
-#include <string>
-#include <filesystem>
+#include <algorithm>
+#include <cctype>
 #include <chrono>
-#include <fstream>
 #include <ctime>
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <string>
+#include <vector>
 
 // Include OpenCV headers
 #include <opencv2/opencv.hpp>
 #include <opencv2/core/cuda.hpp>
+#include <opencv2/cudaarithm.hpp>
 #include <opencv2/cudaimgproc.hpp>
 #include <opencv2/cudafilters.hpp>
 
@@ -48,7 +51,8 @@ int main() {
         for (const auto& entry : fs::directory_iterator(input_dir)) {
             if (entry.is_regular_file()) {
                 std::string ext = entry.path().extension().string();
-                // Simple extension check
+                std::transform(ext.begin(), ext.end(), ext.begin(),
+                               [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
                 if (ext == ".jpg" || ext == ".jpeg" || ext == ".png" || ext == ".bmp") {
                     image_paths.push_back(entry.path().string());
                 }
@@ -107,7 +111,7 @@ int main() {
         sobel_filter->apply(d_blurred, d_sobel_32f);
         
         // Convert scale back to 8-bit
-        cv::cuda::absSum(d_sobel_32f, d_sobel_32f); 
+        cv::cuda::abs(d_sobel_32f, d_sobel_32f);
         d_sobel_32f.convertTo(d_sobel, CV_8U);
         
         // 5. Apply thresholding
