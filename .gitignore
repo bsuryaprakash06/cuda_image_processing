@@ -1,32 +1,40 @@
-# Byte-compiled / optimized / DLL files
+# Build artifacts
+build/
+build*/
+bin/
+lib/
+out/
+.cmake/
+*.o
+*.obj
+*.exe
+*.out
+
+# IDE / Visual Studio
+.vs/
+.vscode/
+.idea/
+*.sln
+*.vcxproj*
+
+# Runtime inputs, outputs, and logs
+input_images/*
+!input_images/.gitkeep
+output_images/*
+!output_images/.gitkeep
+benchmark_results.txt
+execution_log.txt
+*.log
+
+# Python environments and test cache
+.venv/
+venv/
+env/
 __pycache__/
 *.py[cod]
-*$py.class
+.pytest_cache/
+.coverage
 
-# Virtual environments
-.env
-.venv
-env/
-venv/
-ENV/
-
-# Jupyter Notebook checkpoints
-.ipynb_checkpoints/
-
-# IDE
-.idea/
-.vscode/
-*.swp
-*.swo
-
-# OS
+# OS files
 .DS_Store
 Thumbs.db
-
-# Distribution / packaging
-dist/
-build/
-*.egg-info/
-
-# Logs
-*.log
