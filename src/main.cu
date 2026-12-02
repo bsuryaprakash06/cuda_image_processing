@@ -81,50 +81,53 @@ int main() {
     cv::cuda::GpuMat d_dummy;
     d_dummy.upload(dummy);
 
+    // Pre-create reusable CUDA stream, filters, and device buffers across the batch
+    cv::cuda::Stream stream;
+    auto gaussian_filter = cv::cuda::createGaussianFilter(CV_8UC1, CV_8UC1, cv::Size(5, 5), 1.5);
+    auto sobel_filter = cv::cuda::createSobelFilter(CV_8UC1, CV_32F, 1, 1);
+    cv::cuda::GpuMat d_img, d_gray, d_blurred, d_sobel_32f, d_sobel, d_thresholded;
+
     std::cout << "Processing " << image_paths.size() << " images..." << std::endl;
     auto start_time = std::chrono::high_resolution_clock::now();
 
     for (const auto& path : image_paths) {
         fs::path p(path);
         std::string filename = p.filename().string();
-        
+
         cv::Mat img = cv::imread(path, cv::IMREAD_COLOR);
         if (img.empty()) {
             log_execution("Failed to read image: " + filename);
             continue;
         }
 
-        cv::cuda::GpuMat d_img, d_gray, d_blurred, d_sobel_32f, d_sobel, d_thresholded;
-        
-        // 1. Upload image to GPU memory
-        d_img.upload(img);
-        
+        // 1. Upload image to GPU memory asynchronously
+        d_img.upload(img, stream);
+
         // 2. Convert image to grayscale
-        cv::cuda::cvtColor(d_img, d_gray, cv::COLOR_BGR2GRAY);
-        
+        cv::cuda::cvtColor(d_img, d_gray, cv::COLOR_BGR2GRAY, 0, stream);
+
         // 3. Apply Gaussian blur
-        auto gaussian_filter = cv::cuda::createGaussianFilter(d_gray.type(), d_gray.type(), cv::Size(5, 5), 1.5);
-        gaussian_filter->apply(d_gray, d_blurred);
-        
+        gaussian_filter->apply(d_gray, d_blurred, stream);
+
         // 4. Apply Sobel edge detection
-        auto sobel_filter = cv::cuda::createSobelFilter(d_blurred.type(), CV_32F, 1, 1);
-        sobel_filter->apply(d_blurred, d_sobel_32f);
-        
+        sobel_filter->apply(d_blurred, d_sobel_32f, stream);
+
         // Convert scale back to 8-bit
-        cv::cuda::abs(d_sobel_32f, d_sobel_32f);
-        d_sobel_32f.convertTo(d_sobel, CV_8U);
-        
+        cv::cuda::abs(d_sobel_32f, d_sobel_32f, stream);
+        d_sobel_32f.convertTo(d_sobel, CV_8U, stream);
+
         // 5. Apply thresholding
-        cv::cuda::threshold(d_sobel, d_thresholded, 50.0, 255.0, cv::THRESH_BINARY);
-        
-        // 6. Download processed image from GPU memory
+        cv::cuda::threshold(d_sobel, d_thresholded, 50.0, 255.0, cv::THRESH_BINARY, stream);
+
+        // 6. Download processed image from GPU memory and synchronize stream
         cv::Mat result;
-        d_thresholded.download(result);
-        
+        d_thresholded.download(result, stream);
+        stream.waitForCompletion();
+
         // 7. Save output image to disk
         std::string output_path = (fs::path(output_dir) / filename).string();
         cv::imwrite(output_path, result);
-        
+
         processed_count++;
         log_execution("Processed image: " + filename);
     }
