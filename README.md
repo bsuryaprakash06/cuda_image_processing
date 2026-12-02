@@ -1,100 +1,144 @@
-# CUDA-Accelerated Batch Image Processing Pipeline
+# CUDA Batch Image Processing Pipeline
 
-## Project Overview
+A C++17 and OpenCV CUDA batch image processing pipeline that executes asynchronous GPU-accelerated filtering across image directories. The pipeline chains grayscale conversion, Gaussian smoothing, Sobel edge detection, and binary thresholding inside a reusable `cv::cuda::Stream` while reusing pre-allocated device buffers and filter instances across the batch.
 
-This project implements a GPU-accelerated batch image processing system using CUDA and OpenCV CUDA modules. The application processes a large collection of images in parallel on the GPU to improve execution speed and demonstrate high-performance image processing using CUDA.
+## Architecture
 
-The system applies multiple image processing operations, including:
-- Grayscale Conversion
-- Gaussian Blur
-- Sobel Edge Detection
-- Thresholding
+```text
+Input Directory (input_images/*.{jpg,png,bmp})
+        │
+        ▼ (OpenCV imread)
+Host Image Matrix (cv::Mat)
+        │
+        ▼ async upload (cv::cuda::Stream)
+┌───────────────────────────────────────────────────────────┐
+│                  NVIDIA GPU (OpenCV CUDA)                 │
+│                                                           │
+│  d_img ─> cvtColor (BGR->Gray) ─> GaussianFilter (5x5)    │
+│                                         │                 │
+│                                         ▼                 │
+│  d_thresholded <─ threshold <─ convertTo <─ abs <─ Sobel  │
+└───────────────────────────────────────────────────────────┘
+        │
+        ▼ async download + stream.waitForCompletion()
+Output Directory (output_images/*.{jpg,png,bmp})
+        │
+        ├──> execution_log.txt (Timestamped per-image audit)
+        └──> benchmark_results.txt (Throughput & latency summary)
+```
 
-The project demonstrates the use of GPU computing for accelerating image processing workloads on large datasets.
+## Key Features & Optimizations
 
-## Features
-- GPU-accelerated image processing using CUDA
-- Batch processing of hundreds of images
-- CUDA-based edge detection pipeline
-- Parallel image transformations
-- Benchmarking and execution timing
-- Input and output image visualization
-- OpenCV CUDA integration
+- **Asynchronous CUDA Streams (`cv::cuda::Stream`)**: Pipelines host-to-device uploads, kernel execution, and device-to-host downloads on a dedicated CUDA stream.
+- **Filter & Buffer Reuse**: Instantiates `cv::cuda::createGaussianFilter` and `cv::cuda::createSobelFilter` once before the batch loop and reuses `cv::cuda::GpuMat` allocations across images.
+- **Multi-Stage Edge Detection Pipeline**:
+  1. `cv::cuda::cvtColor` (BGR to 8-bit grayscale)
+  2. `cv::cuda::createGaussianFilter` (5x5 smoothing, sigma = 1.5)
+  3. `cv::cuda::createSobelFilter` (32-bit float X/Y gradient response)
+  4. `cv::cuda::abs` + `convertTo(CV_8U)` (magnitude scaling)
+  5. `cv::cuda::threshold` (binary edge map extraction)
+- **CLI Configurability**: Supports custom `--input`, `--output`, and `--threshold` parameters.
+- **Benchmarking & Audit Logging**: Records batch execution duration, average per-image latency, and per-file completion logs.
 
-## Technologies Used
-- CUDA
-- C++ (C++17)
-- OpenCV CUDA
-- NVIDIA GPU
-- CUDA Runtime API
+## Tech Stack
 
-## CUDA Concepts Demonstrated
-This project demonstrates several CUDA concepts, including:
-- GPU Memory Allocation
-- CUDA Streams
-- Parallel Kernel Execution
-- Device-to-Host and Host-to-Device Transfers
-- GPU-Accelerated Filtering
-- CUDA Event Timing
-
-## Processing Pipeline
-The image processing pipeline follows these steps:
-1. Load image from disk
-2. Upload image to GPU memory
-3. Convert image to grayscale
-4. Apply Gaussian blur
-5. Apply Sobel edge detection
-6. Apply thresholding
-7. Download processed image
-8. Save output image to disk
+| Component | Technology | Purpose |
+|---|---|---|
+| Core Language | C++17 / CUDA | Host orchestration and GPU stream management |
+| GPU Vision | OpenCV CUDA (`core`, `cudaarithm`, `cudaimgproc`, `cudafilters`) | Hardware-accelerated filtering and `GpuMat` memory management |
+| Build System | CMake (3.18+) / `nvcc` | Cross-platform C++/CUDA compilation |
+| Test Tooling | Python 3.10+, OpenCV, NumPy, Pytest | Synthetic batch generation and automated verification |
 
 ## Project Structure
+
 ```text
-project/
-│
-├── input_images/
-├── output_images/
-├── screenshots/
-├── src/
-│   └── main.cu
-│
-├── benchmark_results.txt
-├── execution_log.txt
-└── README.md
+cuda_image_processing/
+|-- input_images/                  # Input image directory (gitignored contents)
+|-- output_images/                 # Processed edge-map outputs (gitignored contents)
+|-- scripts/
+|   `-- generate_batch.py          # Synthetic batch image generator for benchmarking
+|-- src/
+|   `-- main.cu                    # CUDA batch processing pipeline and CLI entrypoint
+|-- tests/
+|   |-- __init__.py
+|   `-- test_batch_generator.py    # Unit tests for batch generation & CUDA API checks
+|-- .gitignore
+|-- CMakeLists.txt                 # CMake build definition for image_processor
+|-- LICENSE                        # MIT License
+|-- pytest.ini                     # Pytest test runner configuration
+|-- README.md                      # Project documentation
+`-- requirements.txt               # Python dependencies for scripts and tests
 ```
+
+## Prerequisites
+
+- **NVIDIA GPU** with CUDA support
+- **CUDA Toolkit** (11.0+)
+- **OpenCV (4.x)** compiled with CUDA modules (`opencv_cudaarithm`, `opencv_cudaimgproc`, `opencv_cudafilters`)
+- **CMake** (3.18+) and a **C++17** compiler
+- **Python 3.10+** (optional, for synthetic batch generation and running tests)
 
 ## Build Instructions
 
-### Requirements
-- CUDA Toolkit
-- OpenCV with CUDA support
-- NVIDIA GPU
-- C++17 compatible compiler
+### Option 1: CMake (Recommended)
 
-### Build
-To build the project on a Linux environment (or compatible bash environment), run:
 ```bash
-nvcc src/main.cu -o image_processor `pkg-config --cflags --libs opencv4` -std=c++17
+git clone https://github.com/bsuryaprakash06/cuda_image_processing.git
+cd cuda_image_processing
+
+cmake -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build --config Release
 ```
 
-*(Note for Windows users: You may want to integrate with CMake or MSBuild depending on your OpenCV installation.)*
+### Option 2: Direct `nvcc` Compilation (Linux)
 
-## Run Instructions
 ```bash
-./image_processor
+nvcc src/main.cu -o image_processor $(pkg-config --cflags --libs opencv4) -std=c++17
 ```
 
-The program automatically processes all images inside the `input_images` directory and stores processed outputs in the `output_images` directory.
+## Usage
 
-## Benchmark Results
-Example benchmark output stored in `benchmark_results.txt`:
+### 1. Generate a Sample Image Batch (Optional)
+
+```bash
+pip install -r requirements.txt
+python scripts/generate_batch.py --count 20 --output-dir input_images
 ```
-Processed 100 images in 1.24 seconds
-Average GPU processing time per image: 0.0124 seconds
+
+### 2. Run the Batch Pipeline
+
+Run with default directories (`input_images/` -> `output_images/`):
+
+```bash
+./build/image_processor
 ```
 
-## Educational Goals
-This project demonstrates how CUDA can accelerate large-scale image processing workloads through GPU parallelism and optimized memory transfers. The implementation highlights the advantages of GPU computing for computer vision and signal/image processing applications.
+Or specify custom directories and binary edge threshold:
 
----
-**Author:** Shane
+```bash
+./build/image_processor --input path/to/images --output path/to/outputs --threshold 60.0
+```
+
+| Flag | Default | Description |
+|---|---|---|
+| `--input`, `-i` | `input_images` | Input directory containing `.jpg`, `.jpeg`, `.png`, or `.bmp` files |
+| `--output`, `-o` | `output_images` | Destination directory for thresholded edge maps |
+| `--threshold`, `-t` | `50.0` | Binary threshold cutoff applied after Sobel edge extraction |
+
+### 3. Output Artifacts
+
+- `output_images/`: Processed binary edge maps matching input filenames.
+- `benchmark_results.txt`: Appended batch throughput summary (total time and average latency per image).
+- `execution_log.txt`: Timestamped execution log for diagnostics and auditing.
+
+## Running Tests
+
+Execute the Python verification suite:
+
+```bash
+pytest
+```
+
+## License
+
+This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
